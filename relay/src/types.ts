@@ -26,6 +26,7 @@ export interface Device {
 export interface Email {
   id: string;
   mailboxIds: Record<string, boolean>;
+  keywords?: Record<string, boolean>;
   from: { name?: string; email: string }[] | null;
   subject: string;
   receivedAt: string;

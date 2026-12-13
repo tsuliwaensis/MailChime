@@ -282,12 +282,15 @@ export class MailboxRelay extends DurableObject<Env> {
       if (!sequence(after) || after > this.data.nextSeq - 1) throw new RelayError('invalid_cursor', 400);
       this.prune(); this.save();
       const entries = this.data.queue.filter(q => q.seq > after).slice(0, 50);
-      const result = await this.jmap.emails(this.data.accountId!, entries.map(q => q.emailId));
+      if (entries.length && (!this.data.accountId || !this.data.inboxId)) throw new RelayError('mailbox_not_ready', 409);
+      // Fetch flags and membership alongside the headers in one JMAP snapshot.
+      const result = await this.jmap.emails(this.data.accountId!, entries.map(q => q.emailId), true);
       const emails = new Map(result.list.map(e => [e.id, e]));
       const messages = [];
       for (const entry of entries) {
         const email = emails.get(entry.emailId);
-        if (email) messages.push(await payload(email, entry.seq, device.payloadKey));
+        if (email && email.keywords?.$seen !== true && email.mailboxIds[this.data.inboxId!] === true)
+          messages.push(await payload(email, entry.seq, device.payloadKey));
       }
       const nextCursor = Math.max(after, this.data.droppedThrough, entries.at(-1)?.seq ?? after);
       device.offeredSeq = Math.max(device.offeredSeq, nextCursor); this.save();

@@ -67,13 +67,15 @@ export class JMAP {
       typeof data.hasMoreChanges !== 'boolean' || (data.hasMoreChanges && data.newState === sinceState)) throw new RelayError('invalid_email_changes');
     return data;
   }
-  async emails(accountId: string, ids: string[]): Promise<{ list: Email[]; notFound: string[] }> {
+  async emails(accountId: string, ids: string[], includeKeywords = false): Promise<{ list: Email[]; notFound: string[] }> {
     if (!ids.length) return { list: [], notFound: [] };
-    const result = await this.call('Email/get', { accountId, ids, properties: ['id', 'mailboxIds', 'from', 'subject', 'receivedAt'] });
+    const result = await this.call('Email/get', { accountId, ids, properties: ['id', 'mailboxIds', 'from', 'subject', 'receivedAt', ...(includeKeywords ? ['keywords'] : [])] });
     if (!Array.isArray(result.list) || !Array.isArray(result.notFound)) throw new RelayError('invalid_email_get');
     const expected = new Set(ids); const seen = new Set<string>();
     for (const e of result.list) {
       if (!object(e) || !id(e.id) || !expected.has(e.id) || seen.has(e.id) || !object(e.mailboxIds) ||
+        (includeKeywords && (!object(e.keywords) || !Object.entries(e.keywords).every(([key, value]) => key.length > 0 && value === true) ||
+          !Object.entries(e.mailboxIds).every(([key, value]) => id(key) && value === true))) ||
         typeof e.subject !== 'string' || typeof e.receivedAt !== 'string' || !Number.isFinite(Date.parse(e.receivedAt)) ||
         !(e.from === null || (Array.isArray(e.from) && e.from.every((a: any) => object(a) && typeof a.email === 'string' &&
           (a.name === undefined || a.name === null || typeof a.name === 'string'))))) throw new RelayError('invalid_email_get');

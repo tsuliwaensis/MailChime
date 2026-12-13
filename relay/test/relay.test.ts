@@ -284,3 +284,38 @@ it.each(['', 'invalid value'])('does not destroy a subscription with invalid cli
   expect((await state(target)).subscription).toEqual(previous);
   expect((await state(target)).lastError).toBe('invalid_device_client_id');
 });
+it('missed mail skips read, trashed, moved, and deleted messages while acknowledging the page', async () => {
+  const calls = mockJMAP({ 'Email/get': args => ({ accountId, state: 's1',
+    list: args.ids.filter((id: string) => id !== 'deleted').map((id: string) => ({ ...email(id),
+      keywords: id === 'read' ? { $seen: true } : {},
+      mailboxIds: id === 'trashed' ? { trash: true } : id === 'moved' ? { archive: true } : { inbox: true } })),
+    notFound: args.ids.includes('deleted') ? ['deleted'] : [] }) });
+  const target = stub(); await register(target);
+  await seed(target, { nextSeq: 6, queue: ['unread', 'read', 'trashed', 'moved', 'deleted'].map((emailId, i) =>
+    ({ seq: i + 1, emailId, queuedAt: Date.now(), sent: true, attempts: 0, retryAt: 0 })) });
+  const response = await call(target, '/missed?deviceId=mac-1&after=0'); expect(response.status).toBe(200);
+  const page = await response.json() as any;
+  expect(page.messages.map((m: any) => m.emailId)).toEqual(['unread']);
+  expect(page.nextCursor).toBe(5); expect(page.hasMore).toBe(false);
+  expect(calls.filter(c => c.method === 'Email/get').at(-1)?.args.properties).toContain('keywords');
+  expect((await call(target, '/ack', { deviceId: 'mac-1', seq: 5 })).status).toBe(200);
+  expect((await state(target)).queue).toHaveLength(0);
+});
+it.each([undefined, null, { $seen: false }, { $seen: 'true' }])('invalid missed-mail keywords preserve the offered cursor %#', async keywords => {
+  mockJMAP({ 'Email/get': args => ({ accountId, state: 's1', list: args.ids.map((id: string) => ({ ...email(id), keywords })), notFound: [] }) });
+  const target = stub(); await register(target);
+  await seed(target, { nextSeq: 2, queue: [{ seq: 1, emailId: 'm1', queuedAt: Date.now(), sent: true, attempts: 0, retryAt: 0 }] });
+  expect((await call(target, '/missed?deviceId=mac-1&after=0')).status).toBe(502);
+  expect((await state(target)).device?.offeredSeq).toBe(0);
+  expect((await state(target)).queue).toHaveLength(1);
+});
+it('an all-filtered page progresses and allows the next page to be fetched', async () => {
+  mockJMAP({ 'Email/get': args => ({ accountId, state: 's1', list: args.ids.map((id: string) => ({ ...email(id), keywords: id === 'last' ? {} : { $seen: true } })), notFound: [] }) });
+  const target = stub(); await register(target);
+  await seed(target, { nextSeq: 52, queue: Array.from({ length: 51 }, (_, i) => ({ seq: i + 1, emailId: i === 50 ? 'last' : `read${i}`, queuedAt: Date.now(), sent: true, attempts: 0, retryAt: 0 })) });
+  const first = await (await call(target, '/missed?deviceId=mac-1&after=0')).json() as any;
+  expect(first.messages).toEqual([]); expect(first.nextCursor).toBe(50); expect(first.hasMore).toBe(true);
+  await call(target, '/ack', { deviceId: 'mac-1', seq: 50 });
+  const next = await (await call(target, '/missed?deviceId=mac-1&after=50')).json() as any;
+  expect(next.messages.map((m: any) => m.emailId)).toEqual(['last']); expect(next.nextCursor).toBe(51);
+});

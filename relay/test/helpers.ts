@@ -8,7 +8,7 @@ export const accountId = 'account';
 export const key = btoa('k'.repeat(32));
 export const device = { deviceId: 'mac-1', apnsToken: 'a'.repeat(64), environment: 'sandbox', timeZone: 'America/Chicago', payloadKey: key };
 export function email(id: string, inbox = true): Email {
-  return { id, mailboxIds: { [inbox ? 'inbox' : 'archive']: true }, from: [{ name: 'Private Sender', email: 'sender@example.com' }],
+  return { id, mailboxIds: { [inbox ? 'inbox' : 'archive']: true }, keywords: {}, from: [{ name: 'Private Sender', email: 'sender@example.com' }],
     subject: 'Private Subject', receivedAt: '2026-11-03T12:00:00Z' };
 }
 export function stub() { return bindings.MAILBOX_RELAY.get(bindings.MAILBOX_RELAY.newUniqueId()); }
